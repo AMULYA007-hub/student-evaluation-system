@@ -1,28 +1,95 @@
-// src/App.js
-import React, { useEffect, useState, useMemo, createContext, useContext } from "react";
-import ReactDOM from "react-dom/client";
+// src/App.jsx
+import React, { useEffect, useState, useContext, createContext, useRef } from "react";
+import {
+  BrowserRouter as Router,
+  Routes,
+  Route,
+  Link,
+  Navigate,
+  useNavigate,
+} from "react-router-dom";
+import {
+  Users,
+  FileText,
+  Star,
+  Plus,
+  Search,
+  Trash2,
+  Calendar,
+  Layers,
+  MessageSquare,
+  Moon,
+  Sun,
+  Home,
+  TrendingUp,
+  LogOut,
+  Lock,
+  X,
+} from "lucide-react";
 
-/* ----------------------------------------------------------------------
-  Student Evaluation Admin Panel - Single file App.js
-  - Tabs: Dashboard / Students / Evaluations / Attendance / Teacher Feedback / Courses
-  - Sidebar + Topbar
-  - Hash-based routing (URL hash shows active tab)
-  - Role-based access: teacher (modify), student (read-only)
-  - Multi-course registration per student
-  - Attendance per student (history + stats)
-  - Teacher feedback per student
-  - LocalStorage persistence
-  - Export to JSON / CSV
------------------------------------------------------------------------- */
+/* -------------------------
+   Inline styles (single-file)
+   ------------------------- */
+const styles = `
+:root { --bg:#f5f7fb; --card:#fff; --muted:#6b7280; --accent:#2563eb; --danger:#ef4444; }
+*{box-sizing:border-box;font-family:Inter,Segoe UI,Roboto,Helvetica,Arial;}
+html,body,#root { height: 100%; }
+body { margin:0; background:var(--bg); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
+.app { display:flex; min-height:100vh; }
+.sidebar { width:240px; background: linear-gradient(180deg,#0b1220,#071028); color:#fff; padding:20px; display:flex; flex-direction:column; gap:12px; }
+.sidebar h2 { margin:0 0 8px 0; font-size:20px; }
+.navlink { display:block; color:#cbd5e1; padding:10px 12px; margin-bottom:6px; text-decoration:none; border-radius:8px; font-weight:600;}
+.navlink.active, .navlink:hover { background:rgba(255,255,255,0.04); color:#fff; transform: translateX(2px); }
+.main { flex:1; padding:20px; overflow:auto; background: linear-gradient(180deg,#eef6ff, #f8fbff); }
+.topbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; gap:12px; }
+.card { background:var(--card); padding:16px; border-radius:10px; box-shadow:0 4px 18px rgba(16,24,40,0.08); }
+.grid { display:grid; gap:16px; }
+.grid.cols-4 { grid-template-columns:repeat(4,1fr); }
+.table { width:100%; border-collapse:collapse; margin-top:12px; }
+.table th, .table td { text-align:left; padding:10px; border-bottom:1px solid #eef3fb; }
+.button { background:var(--accent); color:#fff; padding:8px 12px; border-radius:8px; border:none; cursor:pointer; font-weight:700; }
+.button.ghost { background:transparent; color:var(--accent); border:1px solid rgba(37,99,235,0.12); }
+.input, textarea, select { width:100%; padding:10px; border-radius:8px; border:1px solid #e6eef9; outline:none; font-size:14px; }
+.small { font-size:13px; color:var(--muted); }
+.right { text-align:right; }
+.modal-backdrop { position:fixed; inset:0; background:rgba(2,6,23,0.6); display:flex; align-items:center; justify-content:center; z-index:80; padding:16px; }
+.modal { width:100%; max-width:900px; background:var(--card); padding:20px; border-radius:12px; box-shadow:0 8px 30px rgba(2,6,23,0.2); }
+.row { display:flex; gap:12px; align-items:center; }
+.col { flex:1; }
+.badge { display:inline-block; padding:6px 10px; border-radius:999px; background:#eef2ff; color:#3730a3; font-weight:700; font-size:13px; }
+.table td.actions { width:180px; }
 
-/* -------------------- useLocalStorage hook -------------------- */
-const useLocalStorage = (key, initialValue) => {
+/* login carousel */
+.login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:28px; background-color:#071427; }
+.login-card { width:100%; max-width:540px; border-radius:12px; overflow:hidden; display:flex; box-shadow:0 12px 50px rgba(2,6,23,0.6); }
+.login-left { flex:1 1 55%; min-height:420px; display:flex; align-items:center; justify-content:center; color:#fff; padding:20px; position:relative; }
+.login-right { flex:1 1 45%; background:var(--card); padding:28px; }
+.login-overlay { position:absolute; inset:0; background:linear-gradient(180deg, rgba(2,6,23,0.28), rgba(2,6,23,0.48)); display:flex; align-items:flex-end; justify-content:center; padding:20px; }
+.login-title { font-size:20px; font-weight:800; margin-bottom:6px; }
+.login-sub { color:#e6eef8; opacity:0.9; font-size:13px; }
+.carousel-dots { position:absolute; bottom:18px; left:18px; display:flex; gap:6px; }
+.dot { width:10px; height:10px; border-radius:99px; background:rgba(255,255,255,0.35); cursor:pointer; border:1px solid rgba(255,255,255,0.12); }
+.dot.active { background:#fff; transform:scale(1.15); }
+
+/* small responsive tweaks */
+@media (max-width:900px) {
+  .sidebar { display:none; }
+  .app { flex-direction:column; }
+  .login-card { flex-direction:column; }
+  .login-left, .login-right { flex-basis:100%; }
+}
+`;
+
+/* ---------------------------
+   localStorage Hook
+   --------------------------- */
+function useLocalStorage(key, initialValue) {
   const [state, setState] = useState(() => {
     try {
       const raw = window.localStorage.getItem(key);
       return raw ? JSON.parse(raw) : initialValue;
     } catch (e) {
-      console.warn("localStorage read error", e);
+      console.warn("useLocalStorage parse error", e);
       return initialValue;
     }
   });
@@ -31,730 +98,977 @@ const useLocalStorage = (key, initialValue) => {
     try {
       window.localStorage.setItem(key, JSON.stringify(state));
     } catch (e) {
-      console.warn("localStorage write error", e);
+      console.warn("useLocalStorage write error", e);
     }
   }, [key, state]);
 
   return [state, setState];
-};
+}
 
-/* -------------------- App Context -------------------- */
-const AppContext = createContext(null);
-const AppProvider = ({ children }) => {
-  // Demo data (stable ids)
+/* ---------------------------
+   App Context & Provider
+   --------------------------- */
+const AppContext = createContext();
+
+function AppProvider({ children }) {
   const initialUsers = [
-    { id: 1, username: "teacher", password: "teacher123", role: "teacher", name: "Dr. Smith" },
-    { id: 2, username: "student", password: "student123", role: "student", name: "Alice Student" }
+    { id: 1, username: "admin", password: "admin123", role: "admin", name: "Administrator" },
+    { id: 2, username: "teacher", password: "teacher123", role: "teacher", name: "Mr. Smith" },
+    { id: 3, username: "student", password: "student123", role: "student", name: "Alice Student" },
   ];
 
-  const initialCourses = [
-    { id: "CS101", name: "Computer Science 101" },
-    { id: "MATH201", name: "Mathematics 201" },
-    { id: "PHY301", name: "Physics 301" }
+  const initialClasses = [
+    { id: "CS101", name: "Computer Science 101", teacher: "Mr. Smith" },
+    { id: "MATH201", name: "Mathematics 201", teacher: "Ms. Johnson" },
   ];
 
-  // a few initial students
   const initialStudents = [
-    { id: 1001, name: "Alice Student", roll: "R1001", department: "CSE", year: "2", courses: ["CS101","PHY301"], userId:2 },
-    { id: 1002, name: "Bob Elliott", roll: "R1002", department: "Math", year: "1", courses: ["MATH201"] },
-    { id: 1003, name: "Cathy Li", roll: "R1003", department: "CSE", year: "3", courses: ["CS101","MATH201"] }
+    { id: 101, name: "Alice Student", email: "alice@example.com", course: "CS101", grade: "A", age: 20 },
+    { id: 102, name: "Bob Learner", email: "bob@example.com", course: "CS101", grade: "B+", age: 21 },
+    { id: 103, name: "Charlie P", email: "charlie@example.com", course: "MATH201", grade: "A-", age: 19 },
+    { id: 104, name: "David", email: "david@example.com", course: "CS101", grade: "B", age: 22 },
+    { id: 105, name: "Eva", email: "eva@example.com", course: "MATH201", grade: "A", age: 20 },
+    { id: 106, name: "Frank", email: "frank@example.com", course: "CS101", grade: "B-", age: 23 },
+    { id: 107, name: "Grace", email: "grace@example.com", course: "CS101", grade: "A", age: 18 },
+    { id: 108, name: "Hannah", email: "hannah@example.com", course: "MATH201", grade: "B+", age: 21 },
+    { id: 109, name: "Ian", email: "ian@example.com", course: "CS101", grade: "A-", age: 22 },
+    { id: 110, name: "Julia", email: "julia@example.com", course: "MATH201", grade: "B", age: 20 },
   ];
 
-  const initialAttendance = [
-    { id: 1, studentId: 1001, date: "2025-11-01", status: "Present", courseId: "CS101" },
-    { id: 2, studentId: 1001, date: "2025-11-02", status: "Absent", courseId: "CS101" },
-    { id: 3, studentId: 1002, date: "2025-11-02", status: "Present", courseId: "MATH201" }
-  ];
+  const [users, setUsers] = useLocalStorage("users", initialUsers);
+  const [currentUser, setCurrentUser] = useLocalStorage("currentUser", null);
+  const [isAuthenticated, setIsAuthenticated] = useLocalStorage("isAuthenticated", false);
 
-  const initialFeedback = [
-    { id: 1, studentId: 1001, teacher: "Dr. Smith", courseId: "CS101", category: "Academic", text: "Strong algorithms skills", date: "2025-11-10" }
-  ];
+  const [classes, setClasses] = useLocalStorage("classes", initialClasses);
+  const [students, setStudents] = useLocalStorage("students", initialStudents);
 
-  const [users, setUsers] = useLocalStorage("ses_users", initialUsers);
-  const [currentUser, setCurrentUser] = useLocalStorage("ses_currentUser", null);
+  const [evaluations, setEvaluations] = useLocalStorage("evaluations", [
+    { id: 1, studentId: 101, studentName: "Alice Student", type: "Midterm", score: 90, maxScore: 100, date: "2024-10-15", classId: "CS101" },
+    { id: 2, studentId: 102, studentName: "Bob Learner", type: "Quiz", score: 72, maxScore: 100, date: "2024-10-18", classId: "CS101" },
+    { id: 3, studentId: 103, studentName: "Charlie P", type: "Project", score: 85, maxScore: 100, date: "2024-10-20", classId: "MATH201" },
+    { id: 4, studentId: 104, studentName: "David", type: "Midterm", score: 65, maxScore: 100, date: "2024-10-22", classId: "CS101" },
+    { id: 5, studentId: 105, studentName: "Eva", type: "Quiz", score: 95, maxScore: 100, date: "2024-10-25", classId: "MATH201" },
+  ]);
 
-  const [courses, setCourses] = useLocalStorage("ses_courses", initialCourses);
-  const [students, setStudents] = useLocalStorage("ses_students", initialStudents);
-  const [attendance, setAttendance] = useLocalStorage("ses_attendance", initialAttendance);
-  const [feedback, setFeedback] = useLocalStorage("ses_feedback", initialFeedback);
+  const [teacherFeedback, setTeacherFeedback] = useLocalStorage("teacherFeedback", [
+    { id: 1, studentId: 101, studentName: "Alice Student", category: "Academic", type: "Strength", text: "Great participation", date: "2024-10-20", classId: "CS101" },
+  ]);
 
-  // Auth helpers
-  const login = (username, password) => {
+  const [attendance, setAttendance] = useLocalStorage("attendance", [
+    { id: 1, studentId: 101, studentName: "Alice Student", date: "2024-10-20", status: "Present", classId: "CS101" },
+    { id: 2, studentId: 102, studentName: "Bob Learner", date: "2024-10-20", status: "Absent", classId: "CS101" },
+  ]);
+
+  const [studentToTeacherFeedback, setStudentToTeacherFeedback] = useLocalStorage("studentToTeacherFeedback", [
+    { id: 1, studentName: "Alice Student", teacherName: "Mr. Smith", rating: 5, category: "Teaching", text: "Clear explanations", date: "2024-10-22", classId: "CS101" },
+  ]);
+
+  const [darkMode, setDarkMode] = useLocalStorage("darkMode", false);
+  const [selectedClass, setSelectedClass] = useLocalStorage("selectedClass", classes[0]?.id || "");
+
+  function login(username, password) {
     const u = users.find((x) => x.username === username && x.password === password);
-    if (!u) return { success: false, message: "Invalid credentials" };
-    setCurrentUser(u);
-    return { success: true, user: u };
-  };
+    if (u) {
+      setCurrentUser(u);
+      setIsAuthenticated(true);
+      return { success: true, user: u };
+    }
+    return { success: false, message: "Invalid credentials" };
+  }
 
-  const logout = () => setCurrentUser(null);
+  function logout() {
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+  }
+
+  function register(username, password, name, role = "student") {
+    if (users.find((x) => x.username === username)) return { success: false, message: "Username exists" };
+    const newUser = { id: Date.now(), username, password, name, role };
+    setUsers([...users, newUser]);
+    if (role === "student") {
+      setStudents([...students, { id: Date.now() + 1, name, email: `${username}@demo.local`, course: classes[0]?.id || "", grade: "N/A", age: 18 }]);
+    }
+    return { success: true };
+  }
 
   const value = {
-    users, setUsers,
-    currentUser, setCurrentUser, login, logout,
-    courses, setCourses,
-    students, setStudents,
-    attendance, setAttendance,
-    feedback, setFeedback
+    users,
+    currentUser,
+    isAuthenticated,
+    login,
+    logout,
+    register,
+    classes,
+    setClasses,
+    students,
+    setStudents,
+    evaluations,
+    setEvaluations,
+    teacherFeedback,
+    setTeacherFeedback,
+    attendance,
+    setAttendance,
+    studentToTeacherFeedback,
+    setStudentToTeacherFeedback,
+    darkMode,
+    setDarkMode,
+    selectedClass,
+    setSelectedClass,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
-};
-
-const useApp = () => {
-  const ctx = useContext(AppContext);
-  if (!ctx) throw new Error("useApp must be used inside AppProvider");
-  return ctx;
-};
-
-/* -------------------- Small UI primitives -------------------- */
-const Icon = ({ children }) => <span style={{marginRight:8}}>{children}</span>;
-
-const Button = ({ children, onClick, className = "", title = "", disabled = false }) => (
-  <button title={title} onClick={onClick} disabled={disabled} className={`btn ${className}`}>{children}</button>
-);
-
-/* -------------------- Hash routing helper -------------------- */
-const TABS = ["dashboard","students","evaluations","attendance","teacherFeedback","courses"];
-const getTabFromHash = () => {
-  const hash = window.location.hash.replace("#","") || "dashboard";
-  return TABS.includes(hash) ? hash : "dashboard";
-};
-
-/* -------------------- Login Page -------------------- */
-const LoginPage = () => {
-  const { login } = useApp();
-  const [username, setUsername] = useState("teacher");
-  const [password, setPassword] = useState("teacher123");
-  const [error, setError] = useState("");
-
-  const submit = (e) => {
-    e.preventDefault();
-    setError("");
-    const res = login(username.trim(), password);
-    if (!res.success) setError(res.message);
-  };
-
-  return (
-    <div className="center-screen">
-      <div className="card auth-card">
-        <h2>Sign In</h2>
-        {error && <div className="error">{error}</div>}
-        <form onSubmit={submit} className="form">
-          <label>Username<input value={username} onChange={e=>setUsername(e.target.value)} /></label>
-          <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} /></label>
-          <div style={{display:'flex', gap:8}}>
-            <Button className="primary" onClick={submit} title="Login">Login</Button>
-            <Button onClick={()=>{setUsername("student"); setPassword("student123");}}>Use Student Demo</Button>
-          </div>
-          <p className="muted">Demo accounts: teacher/teacher123 (edit), student/student123 (view)</p>
-        </form>
-      </div>
-    </div>
-  );
-};
-
-/* -------------------- Generic Modal -------------------- */
-const Modal = ({ title, children, onClose }) => {
-  useEffect(()=> {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return ()=> window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div className="modal-overlay">
-      <div className="modal-card">
-        <div className="modal-header">
-          <h3>{title}</h3>
-          <button className="close" onClick={onClose}>✕</button>
-        </div>
-        <div className="modal-body">{children}</div>
-      </div>
-    </div>
-  );
-};
-
-/* -------------------- Student Detail (shows courses, attendance, feedback) -------------------- */
-const StudentDetail = ({ studentId, onClose }) => {
-  const { students, attendance, feedback, courses } = useApp();
-  const student = students.find(s => s.id === studentId);
-  if (!student) return null;
-
-  const studentAttendance = attendance.filter(a => a.studentId === studentId).sort((a,b)=> b.date.localeCompare(a.date));
-  const total = studentAttendance.length;
-  const present = studentAttendance.filter(a => a.status === "Present").length;
-  const attendancePct = total ? ((present/total)*100).toFixed(1) : "0.0";
-
-  const studentFeedback = feedback.filter(f => f.studentId === studentId).sort((a,b)=> b.date.localeCompare(a.date));
-
-  return (
-    <Modal title={`Student: ${student.name}`} onClose={onClose}>
-      <div style={{display:'grid', gap:8}}>
-        <div><b>Roll:</b> {student.roll}</div>
-        <div><b>Department:</b> {student.department}</div>
-        <div><b>Year:</b> {student.year}</div>
-        <div><b>Courses:</b> {student.courses.map(cid => courses.find(c=>c.id===cid)?.name || cid).join(", ")}</div>
-
-        <hr />
-
-        <h4>Attendance — {present}/{total} ({attendancePct}%)</h4>
-        <div className="att-list">
-          {studentAttendance.length ? studentAttendance.map(a => (
-            <div key={a.id} className="att-row">
-              <div style={{width:120}}>{a.date}</div>
-              <div style={{width:120}}>{a.courseId}</div>
-              <div className={`tag ${a.status==="Present" ? "green" : a.status==="Absent" ? "red" : "yellow"}`}>{a.status}</div>
-            </div>
-          )) : <div className="muted">No attendance recorded</div>}
-        </div>
-
-        <hr />
-
-        <h4>Teacher Feedback ({studentFeedback.length})</h4>
-        <div className="feedback-list">
-          {studentFeedback.length ? studentFeedback.map(f => (
-            <div key={f.id} className="feedback-item">
-              <div className="meta">{f.teacher} • {f.date} • {f.courseId || "—"}</div>
-              <div>{f.text}</div>
-            </div>
-          )) : <div className="muted">No feedback</div>}
-        </div>
-      </div>
-    </Modal>
-  );
-};
-
-/* -------------------- Add/Edit Forms -------------------- */
-const AddStudentForm = ({ initial = null, onSave, onCancel }) => {
-  const { courses } = useApp();
-  const [name, setName] = useState(initial?.name || "");
-  const [roll, setRoll] = useState(initial?.roll || "");
-  const [department, setDepartment] = useState(initial?.department || "");
-  const [year, setYear] = useState(initial?.year || "");
-  const [selectedCourses, setSelectedCourses] = useState(initial?.courses || []);
-
-  const toggleCourse = (id) => {
-    setSelectedCourses(prev => prev.includes(id) ? prev.filter(x=>x!==id) : [...prev, id]);
-  };
-
-  const submit = () => {
-    if (!name.trim() || !roll.trim()) return alert("Name and Roll are required");
-    const payload = {
-      id: initial?.id || Date.now(),
-      name: name.trim(),
-      roll: roll.trim(),
-      department: department.trim(),
-      year: year.trim() || "1",
-      courses: selectedCourses
-    };
-    onSave(payload);
-  };
-
-  return (
-    <div className="form-grid">
-      <label>Name<input value={name} onChange={e=>setName(e.target.value)} /></label>
-      <label>Roll<input value={roll} onChange={e=>setRoll(e.target.value)} /></label>
-      <label>Department<input value={department} onChange={e=>setDepartment(e.target.value)} /></label>
-      <label>Year<input value={year} onChange={e=>setYear(e.target.value)} /></label>
-
-      <div style={{gridColumn:'1/-1'}}>
-        <div style={{marginBottom:8}}><b>Select courses</b></div>
-        <div className="courses-grid">
-          {courses.map(c => (
-            <label key={c.id} className="course-chip">
-              <input type="checkbox" checked={selectedCourses.includes(c.id)} onChange={()=>toggleCourse(c.id)} /> {c.name}
-            </label>
-          ))}
-        </div>
-      </div>
-
-      <div style={{gridColumn:'1/-1', display:'flex', gap:8, marginTop:8}}>
-        <Button className="primary" onClick={submit}>Save</Button>
-        <Button onClick={onCancel}>Cancel</Button>
-      </div>
-    </div>
-  );
-};
-
-const AddEvaluationForm = ({ onSave, onCancel }) => {
-  const { students, courses } = useApp();
-  const [studentId, setStudentId] = useState(students[0]?.id || "");
-  const [courseId, setCourseId] = useState(courses[0]?.id || "");
-  const [type, setType] = useState("Midterm");
-  const [score, setScore] = useState("");
-  const [maxScore, setMaxScore] = useState("100");
-  const [comments, setComments] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-
-  const submit = () => {
-    if (!studentId || !score) return alert("Select student and enter score");
-    onSave({
-      id: Date.now(),
-      studentId: Number(studentId),
-      courseId,
-      type,
-      score: Number(score),
-      maxScore: Number(maxScore),
-      comments,
-      date
-    });
-  };
-
-  return (
-    <div className="form-grid">
-      <label>Student
-        <select value={studentId} onChange={e=>setStudentId(e.target.value)}>
-          <option value="">--select--</option>
-          {students.map(s=> <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      </label>
-
-      <label>Course
-        <select value={courseId} onChange={e=>setCourseId(e.target.value)}>
-          {courses.map(c=> <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
-
-      <label>Type<input value={type} onChange={e=>setType(e.target.value)} /></label>
-      <label>Score<input type="number" value={score} onChange={e=>setScore(e.target.value)} /></label>
-      <label>Max Score<input type="number" value={maxScore} onChange={e=>setMaxScore(e.target.value)} /></label>
-      <label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} /></label>
-      <label style={{gridColumn:'1/-1'}}>Comments<textarea value={comments} onChange={e=>setComments(e.target.value)} /></label>
-
-      <div style={{gridColumn:'1/-1', display:'flex', gap:8}}>
-        <Button className="primary" onClick={submit}>Add Evaluation</Button>
-        <Button onClick={onCancel}>Cancel</Button>
-      </div>
-    </div>
-  );
-};
-
-const AddAttendanceForm = ({ onSave, onCancel }) => {
-  const { students, courses } = useApp();
-  const [studentId, setStudentId] = useState(students[0]?.id || "");
-  const [courseId, setCourseId] = useState(courses[0]?.id || "");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-  const [status, setStatus] = useState("Present");
-
-  const submit = () => {
-    if (!studentId) return alert("Select student");
-    onSave({ id: Date.now(), studentId: Number(studentId), courseId, date, status });
-  };
-
-  return (
-    <div className="form-grid">
-      <label>Student
-        <select value={studentId} onChange={e=>setStudentId(e.target.value)}>
-          <option value="">--select--</option>
-          {students.map(s=> <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      </label>
-
-      <label>Course
-        <select value={courseId} onChange={e=>setCourseId(e.target.value)}>
-          {courses.map(c=> <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
-
-      <label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} /></label>
-      <label>Status
-        <select value={status} onChange={e=>setStatus(e.target.value)}>
-          <option>Present</option>
-          <option>Absent</option>
-          <option>Late</option>
-        </select>
-      </label>
-
-      <div style={{gridColumn:'1/-1', display:'flex', gap:8}}>
-        <Button className="primary" onClick={submit}>Record</Button>
-        <Button onClick={onCancel}>Cancel</Button>
-      </div>
-    </div>
-  );
-};
-
-const AddFeedbackForm = ({ onSave, onCancel }) => {
-  const { students, courses, currentUser } = useApp();
-  const [studentId, setStudentId] = useState(students[0]?.id || "");
-  const [courseId, setCourseId] = useState("");
-  const [category, setCategory] = useState("Academic");
-  const [text, setText] = useState("");
-  const date = new Date().toISOString().split("T")[0];
-
-  const submit = () => {
-    if (!studentId || !text.trim()) return alert("Select student and add feedback");
-    onSave({ id: Date.now(), studentId: Number(studentId), teacher: currentUser?.name || "Teacher", courseId, category, text: text.trim(), date });
-  };
-
-  return (
-    <div className="form-grid">
-      <label>Student
-        <select value={studentId} onChange={e=>setStudentId(e.target.value)}>
-          <option value="">--select--</option>
-          {students.map(s=> <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      </label>
-
-      <label>Course (optional)
-        <select value={courseId} onChange={e=>setCourseId(e.target.value)}>
-          <option value="">(none)</option>
-          {courses.map(c=> <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
-
-      <label>Category<input value={category} onChange={e=>setCategory(e.target.value)} /></label>
-      <label style={{gridColumn:'1/-1'}}>Feedback<textarea value={text} onChange={e=>setText(e.target.value)} /></label>
-
-      <div style={{gridColumn:'1/-1', display:'flex', gap:8}}>
-        <Button className="primary" onClick={submit}>Add Feedback</Button>
-        <Button onClick={onCancel}>Cancel</Button>
-      </div>
-    </div>
-  );
-};
-
-/* -------------------- CSV / JSON Export helpers -------------------- */
-const downloadJSON = (obj, filename="export.json") => {
-  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
-};
-
-const arrayToCSV = (arr, columns) => {
-  const header = columns.join(",");
-  const rows = arr.map(item => columns.map(col => {
-    const v = item[col] ?? "";
-    // escape
-    const s = String(v).replace(/"/g, '""');
-    return `"${s}"`;
-  }).join(","));
-  return [header, ...rows].join("\n");
-};
-
-const downloadCSV = (arr, columns, filename="export.csv") => {
-  const csv = arrayToCSV(arr, columns);
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
-};
-
-/* -------------------- Main Dashboard Component -------------------- */
-const DashboardUI = () => {
-  const { currentUser, logout, students, setStudents, attendance, setAttendance, feedback, setFeedback, courses, setCourses } = useApp();
-  const [tab, setTab] = useState(getTabFromHash());
-  const [query, setQuery] = useState("");
-  const [darkMode, setDarkMode] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("ses_dark")) || false; } catch { return false; }
-  });
-
-  useEffect(()=> {
-    const onHash = () => setTab(getTabFromHash());
-    window.addEventListener("hashchange", onHash);
-    return ()=> window.removeEventListener("hashchange", onHash);
-  },[]);
-
-  useEffect(()=> {
-    localStorage.setItem("ses_dark", JSON.stringify(darkMode));
-    const root = document.documentElement;
-    if (darkMode) root.classList.add("dark"); else root.classList.remove("dark");
-  }, [darkMode]);
-
-  // modals & selected
-  const [showAddStudent, setShowAddStudent] = useState(false);
-  const [showEditStudent, setShowEditStudent] = useState(null); // student id
-  const [showAddEval, setShowAddEval] = useState(false);
-  const [showAddAttendance, setShowAddAttendance] = useState(false);
-  const [showAddFeedback, setShowAddFeedback] = useState(false);
-  const [selectedStudent, setSelectedStudent] = useState(null);
-
-  const canEdit = currentUser?.role === "teacher";
-
-  // CRUD operations
-  const addStudent = (s) => setStudents(prev => [...prev, s]);
-  const updateStudent = (s) => setStudents(prev => prev.map(x => x.id === s.id ? s : x));
-  const deleteStudent = (id) => {
-    if (!canEdit) return alert("Only teacher can delete");
-    if (!window.confirm("Delete student and related data?")) return;
-    setStudents(prev => prev.filter(x=>x.id !== id));
-    setAttendance(prev => prev.filter(a=>a.studentId !== id));
-    setFeedback(prev => prev.filter(f=>f.studentId !== id));
-  };
-
-  const addEvaluation = (e) => {
-    // evaluations can be stored in feedback with type 'evaluation' OR in a separate store.
-    // For simplicity we push into feedback with category 'Evaluation'.
-    setFeedback(prev => [...prev, { ...e, id: Date.now(), teacher: currentUser?.name || "Teacher", date: e.date || new Date().toISOString().split("T")[0] }]);
-  };
-
-  const recordAttendance = (a) => setAttendance(prev => [...prev, a]);
-  const addFeedback = (f) => setFeedback(prev => [...prev, f]);
-
-  // filtered students for table
-  const filteredStudents = useMemo(()=> students.filter(s =>
-    !query ? true : `${s.name} ${s.roll}`.toLowerCase().includes(query.toLowerCase())
-  ), [students, query]);
-
-  // export handlers
-  const exportAllJSON = () => {
-    const data = { students, attendance, feedback, courses };
-    downloadJSON(data, `ses-export-${new Date().toISOString().split("T")[0]}.json`);
-  };
-
-  const exportStudentsCSV = () => {
-    // flatten students: courses to semicolon separated
-    const arr = students.map(s => ({
-      id: s.id, name: s.name, roll: s.roll, department: s.department, year: s.year, courses: (s.courses||[]).join(";")
-    }));
-    downloadCSV(arr, ["id","name","roll","department","year","courses"], "students.csv");
-  };
-
-  // UI render
-  return (
-    <div className={`app-root ${darkMode ? "dark" : ""}`}>
-      <div className="topbar">
-        <div className="brand">Student Evaluation System</div>
-
-        <div className="top-actions">
-          <input className="search" placeholder="Search students (name/roll)" value={query} onChange={e=>setQuery(e.target.value)} />
-          <Button onClick={()=>{ window.location.hash = "dashboard"; setTab("dashboard"); }}>🏠 Dashboard</Button>
-          <Button onClick={()=>{ window.location.hash = "students"; setTab("students"); }}>👥 Students</Button>
-          <Button onClick={()=>{ window.location.hash = "evaluations"; setTab("evaluations"); }}>📝 Evaluations</Button>
-          <Button onClick={()=>{ window.location.hash = "attendance"; setTab("attendance"); }}>📅 Attendance</Button>
-          <Button onClick={()=>{ window.location.hash = "teacherFeedback"; setTab("teacherFeedback"); }}>⭐ Feedback</Button>
-          <Button onClick={()=>{ window.location.hash = "courses"; setTab("courses"); }}>📚 Courses</Button>
-
-          <Button onClick={() => setDarkMode(!darkMode)} title="Toggle dark mode">{darkMode ? "🌙" : "☀️"}</Button>
-
-          <div className="user-info">
-            <div>{currentUser?.name} ({currentUser?.role})</div>
-            <Button onClick={logout}>Logout</Button>
-          </div>
-        </div>
-      </div>
-
-      <div className="layout">
-        <aside className="left-sidebar">
-          <div className="side-block">
-            <h4>Actions</h4>
-            <Button className="primary" onClick={() => { if (!canEdit) return alert("Only teacher can add students"); setShowAddStudent(true); }}>➕ Add Student</Button>
-            <Button onClick={() => { if (!canEdit) return alert("Only teacher can record attendance"); setShowAddAttendance(true); }}>➕ Record Attendance</Button>
-            <Button onClick={() => { if (!canEdit) return alert("Only teacher can add feedback"); setShowAddFeedback(true); }}>➕ Add Feedback</Button>
-            <hr />
-            <Button onClick={exportAllJSON}>⬇️ Export All (JSON)</Button>
-            <Button onClick={exportStudentsCSV}>⬇️ Students CSV</Button>
-          </div>
-
-          <div className="side-block">
-            <h4>Quick Stats</h4>
-            <div>Total Students: <b>{students.length}</b></div>
-            <div>Total Attendance Records: <b>{attendance.length}</b></div>
-            <div>Total Feedback: <b>{feedback.length}</b></div>
-            <div>Total Courses: <b>{courses.length}</b></div>
-          </div>
-        </aside>
-
-        <main className="main-content">
-          {tab === "dashboard" && (
-            <div>
-              <h2>Dashboard</h2>
-              <div className="grid-cards">
-                <div className="card">Students<br/><b>{students.length}</b></div>
-                <div className="card">Attendance Records<br/><b>{attendance.length}</b></div>
-                <div className="card">Feedback Items<br/><b>{feedback.length}</b></div>
-                <div className="card">Courses<br/><b>{courses.length}</b></div>
-              </div>
-              <div style={{marginTop:12}}>
-                <h3>Latest Feedback</h3>
-                <div className="table small">
-                  <div className="row head"><div>Date</div><div>Student</div><div>Course</div><div>Teacher</div><div>Text</div></div>
-                  {feedback.slice(-6).reverse().map(f => {
-                    const s = students.find(x=>x.id===f.studentId);
-                    return <div className="row" key={f.id}><div>{f.date}</div><div>{s?.name||'—'}</div><div>{f.courseId||'—'}</div><div>{f.teacher}</div><div>{f.text}</div></div>
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === "students" && (
-            <div>
-              <h2>Students</h2>
-              <div className="table">
-                <div className="row head"><div>Name</div><div>Roll</div><div>Dept</div><div>Year</div><div>Courses</div><div>Attendance %</div><div>Feedback</div><div>Actions</div></div>
-                {filteredStudents.map(s => {
-                  const stuAtt = attendance.filter(a => a.studentId === s.id);
-                  const tot = stuAtt.length;
-                  const pres = stuAtt.filter(a => a.status === "Present").length;
-                  const pct = tot ? Math.round((pres/tot)*100) : 0;
-                  const stuFbCount = feedback.filter(f => f.studentId === s.id).length;
-                  return (
-                    <div className="row" key={s.id}>
-                      <div>{s.name}</div>
-                      <div>{s.roll}</div>
-                      <div>{s.department}</div>
-                      <div>{s.year}</div>
-                      <div>{(s.courses||[]).map(cid=> courses.find(c=>c.id===cid)?.name || cid).join(", ")}</div>
-                      <div>{pct}%</div>
-                      <div>{stuFbCount}</div>
-                      <div>
-                        <Button onClick={()=>setSelectedStudent(s.id)} className="small">View</Button>
-                        {canEdit && <Button className="small" onClick={()=>setShowEditStudent(s.id)}>Edit</Button>}
-                        {canEdit && <Button className="small danger" onClick={()=>deleteStudent(s.id)}>Delete</Button>}
-                      </div>
-                    </div>
-                  );
-                })}
-                {filteredStudents.length===0 && <div className="muted">No students found</div>}
-              </div>
-            </div>
-          )}
-
-          {tab === "evaluations" && (
-            <div>
-              <h2>Evaluations (as Feedback entries)</h2>
-              <div className="muted">Note: Evaluations are stored under feedback with 'category' (e.g., 'Evaluation'). Use Add Feedback to add evaluation-type entries.</div>
-              <div className="table">
-                <div className="row head"><div>Date</div><div>Student</div><div>Course</div><div>Teacher</div><div>Category</div><div>Text</div></div>
-                {feedback.map(f => {
-                  const s = students.find(x=>x.id===f.studentId);
-                  return <div className="row" key={f.id}><div>{f.date}</div><div>{s?.name||'—'}</div><div>{f.courseId||'—'}</div><div>{f.teacher}</div><div>{f.category||'—'}</div><div>{f.text}</div></div>
-                })}
-                {feedback.length===0 && <div className="muted">No feedback/evaluations</div>}
-              </div>
-            </div>
-          )}
-
-          {tab === "attendance" && (
-            <div>
-              <h2>Attendance</h2>
-              <div className="table">
-                <div className="row head"><div>Date</div><div>Student</div><div>Course</div><div>Status</div></div>
-                {attendance.map(a => {
-                  const s = students.find(x=>x.id===a.studentId);
-                  return <div className="row" key={a.id}><div>{a.date}</div><div>{s?.name||'—'}</div><div>{a.courseId}</div><div>{a.status}</div></div>
-                })}
-                {attendance.length===0 && <div className="muted">No attendance records</div>}
-              </div>
-            </div>
-          )}
-
-          {tab === "teacherFeedback" && (
-            <div>
-              <h2>Teacher Feedback</h2>
-              <div className="table">
-                <div className="row head"><div>Date</div><div>Student</div><div>Course</div><div>Teacher</div><div>Category</div><div>Text</div></div>
-                {feedback.length ? feedback.map(f => {
-                  const s = students.find(x=>x.id===f.studentId);
-                  return <div className="row" key={f.id}><div>{f.date}</div><div>{s?.name||'—'}</div><div>{f.courseId||'—'}</div><div>{f.teacher}</div><div>{f.category||'—'}</div><div>{f.text}</div></div>
-                }) : <div className="muted">No feedback yet</div>}
-              </div>
-            </div>
-          )}
-
-          {tab === "courses" && (
-            <div>
-              <h2>Courses</h2>
-              <div className="table small">
-                <div className="row head"><div>ID</div><div>Name</div></div>
-                {courses.map(c => <div className="row" key={c.id}><div>{c.id}</div><div>{c.name}</div></div>)}
-              </div>
-            </div>
-          )}
-
-        </main>
-      </div>
-
-      {/* Modals */}
-      {showAddStudent && <Modal title="Add Student" onClose={()=>setShowAddStudent(false)}><AddStudentForm onSave={(s)=>{addStudent(s); setShowAddStudent(false);}} onCancel={()=>setShowAddStudent(false)} /></Modal>}
-      {showEditStudent && <Modal title="Edit Student" onClose={()=>setShowEditStudent(null)}><AddStudentForm initial={students.find(x=>x.id===showEditStudent)} onSave={(s)=>{updateStudent(s); setShowEditStudent(null);}} onCancel={()=>setShowEditStudent(null)} /></Modal>}
-
-      {showAddEval && <Modal title="Add Evaluation" onClose={()=>setShowAddEval(false)}><AddEvaluationForm onSave={(e)=>{addEvaluation(e); setShowAddEval(false);}} onCancel={()=>setShowAddEval(false)} /></Modal>}
-      {showAddAttendance && <Modal title="Record Attendance" onClose={()=>setShowAddAttendance(false)}><AddAttendanceForm onSave={(a)=>{recordAttendance(a); setShowAddAttendance(false);}} onCancel={()=>setShowAddAttendance(false)} /></Modal>}
-      {showAddFeedback && <Modal title="Add Feedback" onClose={()=>setShowAddFeedback(false)}><AddFeedbackForm onSave={(f)=>{addFeedback(f); setShowAddFeedback(false);}} onCancel={()=>setShowAddFeedback(false)} /></Modal>}
-
-      {selectedStudent && <StudentDetail studentId={selectedStudent} onClose={()=>setSelectedStudent(null)} />}
-    </div>
-  );
-};
-
-/* -------------------- Root App -------------------- */
-const App = () => (
-  <AppProvider>
-    <Main />
-  </AppProvider>
-);
-
-/* -------------------- Main: decides login vs dashboard -------------------- */
-const Main = () => {
-  const { currentUser } = useApp();
-  return currentUser ? <DashboardUI /> : <LoginPage />;
-};
-
-/* -------------------- Small CSS injection -------------------- */
-const injectStyles = () => {
-  if (document.getElementById("ses-styles")) return;
-  const css = `
-  :root{--bg:#f8fafc;--card:#fff;--muted:#6b7280;--accent:#2563eb;--danger:#dc2626}
-  .dark{--bg:#0b1220;--card:#0f1724;--muted:#9ca3af;--accent:#60a5fa;--danger:#fca5a5;color:#e6eef8}
-  body{margin:0;font-family:Inter,system-ui,Segoe UI,Arial;background:var(--bg);color:inherit}
-  .center-screen{height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
-  .card{background:var(--card);padding:20px;border-radius:10px;box-shadow:0 8px 30px rgba(2,6,23,0.08);width:380px}
-  .auth-card input{width:100%;padding:8px;margin:6px 0;border-radius:6px;border:1px solid #e6eef8}
-  .form label{display:block;margin-bottom:8px;font-size:14px}
-  .btn{padding:8px 10px;border-radius:8px;border:none;background:transparent;cursor:pointer}
-  .btn.primary{background:var(--accent);color:white}
-  .btn.danger{background:var(--danger);color:white}
-  .btn.small{padding:6px 8px;font-size:13px}
-  .error{background:#fee2e2;padding:8px;border-radius:6px;color:#991b1b;margin-bottom:8px}
-  .muted{color:var(--muted);padding:12px}
-  .topbar{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:var(--card);box-shadow:0 2px 6px rgba(2,6,23,0.04)}
-  .brand{font-weight:700}
-  .top-actions{display:flex;align-items:center;gap:8px}
-  .search{padding:8px;border-radius:8px;border:1px solid #e6eef8}
-  .layout{display:flex;min-height:calc(100vh - 64px)}
-  .left-sidebar{width:260px;padding:16px;border-right:1px solid #e6eef8;background:var(--card)}
-  .left-sidebar .side-block{margin-bottom:18px}
-  .main-content{flex:1;padding:18px;overflow:auto}
-  .grid-cards{display:flex;gap:12px}
-  .grid-cards .card{flex:1;padding:12px}
-  .table{border-radius:8px;border:1px solid #e6eef8;overflow:hidden}
-  .table.small{font-size:14px}
-  .row{display:grid;grid-template-columns:2fr 1fr 1fr 0.7fr 2fr 0.8fr 0.8fr 1fr;padding:10px;border-bottom:1px solid #f3f6fb;align-items:center}
-  .row.head{background:#f8fafc;font-weight:600}
-  .muted{color:var(--muted)}
-  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .courses-grid{display:flex;flex-wrap:wrap;gap:6px;padding:6px}
-  .course-chip{display:flex;align-items:center;gap:6px;padding:6px;background:#f8fafc;border-radius:6px}
-  .modal-overlay{position:fixed;inset:0;background:rgba(2,6,23,0.45);display:flex;align-items:center;justify-content:center;z-index:60}
-  .modal-card{width:760px;background:var(--card);border-radius:8px;overflow:hidden}
-  .modal-header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #eef2ff}
-  .modal-body{padding:16px}
-  .close{background:none;border:none;font-size:20px;cursor:pointer}
-  .att-row{display:flex;gap:12px;align-items:center;border-bottom:1px dashed #eef2ff;padding:8px 0}
-  .tag{padding:4px 8px;border-radius:6px;font-size:12px}
-  .tag.green{background:#dcfce7;color:#166534}
-  .tag.red{background:#fee2e2;color:#991b1b}
-  .tag.yellow{background:#fff7ed;color:#92400e}
-  .feedback-item{padding:8px;border-bottom:1px solid #fbfbfb}
-  .meta{font-size:12px;color:var(--muted)}
-  .small .row{grid-template-columns:1fr 2fr}
-  .user-info{display:flex;flex-direction:column;align-items:flex-end}
-  `;
-  const s = document.createElement("style");
-  s.id = "ses-styles";
-  s.innerHTML = css;
-  document.head.appendChild(s);
-};
-
-injectStyles();
-
-/* -------------------- Mount -------------------- */
-const rootElem = document.getElementById("root");
-if (rootElem) {
-  const root = ReactDOM.createRoot(rootElem);
-  root.render(<App />);
 }
 
-export default App;
+function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be inside AppProvider");
+  return ctx;
+}
+
+/* ---------------------------
+   Modal component
+   --------------------------- */
+function Modal({ open, onClose, title, children }) {
+  if (!open) return null;
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal>
+      <div className="modal card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <h3 style={{ margin: 0 }}>{title}</h3>
+          <button className="button ghost" onClick={onClose}>Close</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------
+   Login page with image carousel
+   --------------------------- */
+function LoginPage() {
+  const { login, register } = useApp();
+  const [isLogin, setIsLogin] = useState(true);
+  const [form, setForm] = useState({ username: "", password: "", name: "", role: "student" });
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
+
+  // carousel state
+  const images = [
+    "/backgrounds/login-1.jpg",
+    "/backgrounds/login-2.jpg",
+    "/backgrounds/login-3.jpg",
+  ];
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setIndex((i) => (i + 1) % images.length), 5000);
+    return () => clearInterval(t);
+  }, [images.length]);
+
+  function onSubmit(e) {
+    e.preventDefault();
+    setError("");
+    if (isLogin) {
+      const res = login(form.username, form.password);
+      if (res.success) {
+        navigate("/");
+      } else {
+        setError(res.message);
+      }
+    } else {
+      if (!form.name) return setError("Please enter name");
+      const res = register(form.username, form.password, form.name, form.role);
+      if (!res.success) setError(res.message);
+      else {
+        setIsLogin(true);
+        setForm({ username: "", password: "", name: "", role: "student" });
+      }
+    }
+  }
+
+  return (
+    <div className="login-wrap">
+      <style>{styles}</style>
+      <div className="login-card">
+        <div
+          className="login-left"
+          style={{
+            backgroundImage: `url('${images[index]}')`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+          }}
+        >
+          <div className="login-overlay">
+            <div style={{ textAlign: "center" }}>
+              <div className="login-title">Student Evaluation System</div>
+              <div className="login-sub">Manage students, evaluations, feedback & attendance</div>
+            </div>
+          </div>
+          <div className="carousel-dots">
+            {images.map((_, i) => (
+              <div key={i} className={`dot ${i === index ? "active" : ""}`} onClick={() => setIndex(i)} />
+            ))}
+          </div>
+        </div>
+
+        <div className="login-right">
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 style={{ margin: 0 }}>{isLogin ? "Sign in" : "Create account"}</h2>
+              <div className="small">Demo: admin/admin123</div>
+            </div>
+            {error && <div style={{ color: "var(--danger)", marginTop: 8 }}>{error}</div>}
+          </div>
+
+          <form onSubmit={onSubmit} style={{ display: "grid", gap: 10 }}>
+            {!isLogin && (
+              <input className="input" placeholder="Full Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            )}
+            <input className="input" placeholder="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
+            <input type="password" className="input" placeholder="Password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+            {!isLogin && (
+              <select className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                <option value="student">Student</option>
+                <option value="teacher">Teacher</option>
+                <option value="admin">Admin</option>
+              </select>
+            )}
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="button" type="submit">{isLogin ? "Sign in" : "Register"}</button>
+              <button type="button" className="button ghost" onClick={() => setIsLogin(!isLogin)}>
+                {isLogin ? "Create account" : "Back to sign in"}
+              </button>
+            </div>
+            <div className="small">By using this demo you accept that data is stored locally in your browser.</div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------
+   Sidebar component
+   --------------------------- */
+function Sidebar({ active }) {
+  const { currentUser, logout, setSelectedClass, classes } = useApp();
+  return (
+    <aside className="sidebar">
+      <h2>Student Portal</h2>
+      <div style={{ marginBottom: 6 }}>
+        <div style={{ fontWeight: 800 }}>{currentUser?.name || "Guest"}</div>
+        <div className="small">{currentUser?.role || "Not signed in"}</div>
+      </div>
+
+      <nav style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <Link to="/" className={`navlink ${active === "dashboard" ? "active" : ""}`}>🏠 Dashboard</Link>
+        <Link to="/students" className={`navlink ${active === "students" ? "active" : ""}`}>👩‍🎓 Students</Link>
+        <Link to="/evaluations" className={`navlink ${active === "evaluations" ? "active" : ""}`}>📄 Evaluations</Link>
+        <Link to="/feedback" className={`navlink ${active === "feedback" ? "active" : ""}`}>⭐ Teacher Feedback</Link>
+        <Link to="/attendance" className={`navlink ${active === "attendance" ? "active" : ""}`}>📅 Attendance</Link>
+        <Link to="/student-feedback" className={`navlink ${active === "studentFeedback" ? "active" : ""}`}>✉️ Student → Teacher</Link>
+      </nav>
+
+      <div style={{ marginTop: 12 }}>
+        <div className="small" style={{ marginBottom: 8 }}>Selected class</div>
+        <select className="input" onChange={(e) => setSelectedClass(e.target.value)} defaultValue={classes[0]?.id || ""}>
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </div>
+
+      <div style={{ marginTop: "auto" }}>
+        <button className="button ghost" onClick={logout} style={{ width: "100%" }}>
+          <LogOut size={14} style={{ verticalAlign: "middle", marginRight: 8 }} /> Logout
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/* ---------------------------
+   Dashboard with SVG chart
+   --------------------------- */
+function Dashboard() {
+  const { students, evaluations, attendance, selectedClass, classes } = useApp();
+
+  // choose students for selected class
+  const classStudents = students.filter(s => !selectedClass || s.course === selectedClass);
+  const classEvals = evaluations.filter(e => !selectedClass || e.classId === selectedClass);
+  const classAttendance = attendance.filter(a => !selectedClass || a.classId === selectedClass);
+
+  const avgScore = classEvals.length > 0
+    ? (classEvals.reduce((acc, e) => acc + (e.score / e.maxScore) * 100, 0) / classEvals.length).toFixed(1)
+    : 0;
+
+  const presentCount = classAttendance.filter((a) => a.status === "Present").length;
+  const attendanceRate = classAttendance.length ? ((presentCount / classAttendance.length) * 100).toFixed(1) : 0;
+
+  // Build grade distribution based on latest evaluation per student (or average)
+  const gradeBuckets = { "90-100": 0, "80-89": 0, "70-79": 0, "60-69": 0, "<60": 0 };
+  const byStudent = {};
+  classEvals.forEach(ev => {
+    if (!byStudent[ev.studentId]) byStudent[ev.studentId] = [];
+    byStudent[ev.studentId].push(ev);
+  });
+
+  // compute average percentage per student
+  Object.keys(byStudent).forEach(sid => {
+    const arr = byStudent[sid];
+    const avg = arr.reduce((acc, e) => acc + (e.score / e.maxScore) * 100, 0) / arr.length;
+    if (avg >= 90) gradeBuckets["90-100"]++;
+    else if (avg >= 80) gradeBuckets["80-89"]++;
+    else if (avg >= 70) gradeBuckets["70-79"]++;
+    else if (avg >= 60) gradeBuckets["60-69"]++;
+    else gradeBuckets["<60"]++;
+  });
+
+  // fallback - if no evaluations, classify by student's letter grade (approx)
+  if (Object.values(gradeBuckets).reduce((a,b)=>a+b,0) === 0) {
+    classStudents.forEach(s => {
+      const g = (s.grade || "").toUpperCase();
+      if (g.startsWith("A")) gradeBuckets["90-100"]++;
+      else if (g.startsWith("B")) gradeBuckets["80-89"]++;
+      else if (g.startsWith("C")) gradeBuckets["70-79"]++;
+      else if (g.startsWith("D")) gradeBuckets["60-69"]++;
+      else gradeBuckets["<60"]++;
+    });
+  }
+
+  // Chart data
+  const chartData = [
+    { key: "90-100", label: "90-100", value: gradeBuckets["90-100"], color: "#10b981" },
+    { key: "80-89", label: "80-89", value: gradeBuckets["80-89"], color: "#3b82f6" },
+    { key: "70-79", label: "70-79", value: gradeBuckets["70-79"], color: "#f59e0b" },
+    { key: "60-69", label: "60-69", value: gradeBuckets["60-69"], color: "#ef4444" },
+    { key: "<60", label: "<60", value: gradeBuckets["<60"], color: "#6b7280" },
+  ];
+
+  return (
+    <div>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Dashboard</h2>
+            <div className="small">Overview for {selectedClass || "all classes"}</div>
+          </div>
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <div style={{ textAlign: "right" }}>
+              <div className="small">Average Score</div>
+              <div style={{ fontWeight: 800, fontSize: 18 }}>{avgScore}%</div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div className="small">Attendance Rate</div>
+              <div style={{ fontWeight: 800, fontSize: 18 }}>{attendanceRate}%</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid cols-4" style={{ marginBottom: 16 }}>
+        <div className="card">
+          <div className="small">Total Students</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{classStudents.length}</div>
+        </div>
+        <div className="card">
+          <div className="small">Average Score</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{avgScore}%</div>
+        </div>
+        <div className="card">
+          <div className="small">Evaluations</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{classEvals.length}</div>
+        </div>
+        <div className="card">
+          <div className="small">Attendance Entries</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{classAttendance.length}</div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 12 }}>
+        <h3 style={{ marginTop: 0 }}>Grade Distribution</h3>
+        <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ width: 360, height: 260 }}>
+            <DonutChart data={chartData} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div className="small">Breakdown</div>
+            <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+              {chartData.map(d => (
+                <div key={d.key} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <div style={{ width: 14, height: 14, background: d.color, borderRadius: 4 }} />
+                    <div style={{ fontWeight: 700 }}>{d.label}</div>
+                  </div>
+                  <div>{d.value}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Recent Evaluations</h3>
+        <table className="table">
+          <thead><tr><th>Student</th><th>Type</th><th>Score</th><th>Class</th><th>Date</th></tr></thead>
+          <tbody>
+            {classEvals.slice().reverse().slice(0, 8).map(ev => (
+              <tr key={ev.id}>
+                <td>{ev.studentName}</td>
+                <td>{ev.type}</td>
+                <td>{ev.score}/{ev.maxScore} ({((ev.score/ev.maxScore)*100).toFixed(1)}%)</td>
+                <td>{ev.classId}</td>
+                <td>{ev.date}</td>
+              </tr>
+            ))}
+            {classEvals.length === 0 && <tr><td colSpan={5} className="small">No evaluations yet</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------
+   DonutChart - pure SVG, no deps
+   --------------------------- */
+function DonutChart({ data, size = 240, inner = 70 }) {
+  const total = data.reduce((acc, d) => acc + d.value, 0) || 1;
+  const center = size / 2;
+  const radius = size / 2 - 8;
+  let cumulative = 0;
+
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Grade distribution donut chart">
+      <defs>
+        <filter id="shadow">
+          <feDropShadow dx="0" dy="4" stdDeviation="6" floodColor="#000" floodOpacity="0.08"/>
+        </filter>
+      </defs>
+      <g transform={`translate(${center}, ${center})`} filter="url(#shadow)">
+        {/* background circle */}
+        <circle r={radius} fill="#fff" />
+        {/* slices */}
+        {data.map((d, idx) => {
+          const startAngle = (cumulative / total) * Math.PI * 2;
+          const sliceAngle = (d.value / total) * Math.PI * 2;
+          const endAngle = startAngle + sliceAngle;
+          cumulative += d.value;
+
+          const x1 = Math.cos(startAngle) * radius;
+          const y1 = Math.sin(startAngle) * radius;
+          const x2 = Math.cos(endAngle) * radius;
+          const y2 = Math.sin(endAngle) * radius;
+          const large = sliceAngle > Math.PI ? 1 : 0;
+
+          const path = `M ${Math.cos(startAngle)*(inner)} ${Math.sin(startAngle)*(inner)}
+                        L ${x1} ${y1}
+                        A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2}
+                        L ${Math.cos(endAngle)*(inner)} ${Math.sin(endAngle)*(inner)}
+                        A ${inner} ${inner} 0 ${large} 0 ${Math.cos(startAngle)*(inner)} ${Math.sin(startAngle)*(inner)}
+                        Z`;
+
+          return <path key={d.key} d={path} fill={d.color} stroke="#fff" strokeWidth="1" />;
+        })}
+        {/* center circle */}
+        <circle r={inner} fill="#fff" />
+        <text x="0" y="-6" textAnchor="middle" style={{ fontSize: 18, fontWeight: 800 }}>{total}</text>
+        <text x="0" y="16" textAnchor="middle" style={{ fontSize: 12, fill: "#6b7280" }}>students</text>
+      </g>
+    </svg>
+  );
+}
+
+/* ---------------------------
+   Students page
+   --------------------------- */
+function StudentsPage() {
+  const { students, setStudents, teacherFeedback, studentToTeacherFeedback, attendance, setAttendance, classes, selectedClass, setSelectedClass } = useApp();
+  const [search, setSearch] = useState("");
+  const [expanded, setExpanded] = useState(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [newStudent, setNewStudent] = useState({ name: "", email: "", course: classes[0]?.id || "", grade: "", age: "" });
+
+  function addStudent(e) {
+    e.preventDefault();
+    const id = Date.now();
+    setStudents([...students, { ...newStudent, id }]);
+    setNewStudent({ name: "", email: "", course: classes[0]?.id || "", grade: "", age: "" });
+    setShowAdd(false);
+  }
+
+  function removeStudent(id) {
+    if (!confirm("Delete this student?")) return;
+    setStudents(students.filter((s) => s.id !== id));
+  }
+
+  const filtered = students.filter((s) => {
+    if (selectedClass && s.course !== selectedClass) return false;
+    return s.name.toLowerCase().includes(search.toLowerCase()) || s.email.toLowerCase().includes(search.toLowerCase());
+  });
+
+  return (
+    <div>
+      <div className="card row" style={{ marginBottom: 12 }}>
+        <div style={{ flex: 1 }}>
+          <input placeholder="Search students..." className="input" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <select value={selectedClass} onChange={(e) => setSelectedClass(e.target.value)} className="input" style={{ width: 180 }}>
+            <option value="">All classes</option>
+            {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+          </select>
+          <button className="button" onClick={() => setShowAdd(true)}>+ Add Student</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <table className="table">
+          <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Class</th><th>Grade</th><th>Action</th></tr></thead>
+          <tbody>
+            {filtered.map((s) => (
+              <React.Fragment key={s.id}>
+                <tr>
+                  <td>{s.id}</td>
+                  <td>{s.name}</td>
+                  <td>{s.email}</td>
+                  <td>{s.course}</td>
+                  <td>{s.grade}</td>
+                  <td className="actions">
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button className="button ghost" onClick={() => setExpanded(expanded === s.id ? null : s.id)}>{expanded === s.id ? "Hide" : "View"}</button>
+                      <button className="button" style={{ background: "var(--danger)" }} onClick={() => removeStudent(s.id)}>Delete</button>
+                    </div>
+                  </td>
+                </tr>
+                {expanded === s.id && (
+                  <tr>
+                    <td colSpan={6} style={{ background: "#fbfdff" }}>
+                      <div style={{ display: "flex", gap: 18, padding: 12 }}>
+                        <div style={{ flex: 1 }}>
+                          <h4 style={{ marginTop: 0 }}>Attendance history</h4>
+                          {(attendance.filter((a) => a.studentId === s.id).length === 0) ? (
+                            <div className="small">No attendance recorded</div>
+                          ) : (
+                            <ul>
+                              {attendance.filter((a) => a.studentId === s.id).map((a) => <li key={a.id}>{a.date} — {a.status}</li>)}
+                            </ul>
+                          )}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <h4 style={{ marginTop: 0 }}>Teacher feedback</h4>
+                          {(teacherFeedback.filter((f) => f.studentId === s.id).length === 0) ? (
+                            <div className="small">No feedback</div>
+                          ) : (
+                            <ul>
+                              {teacherFeedback.filter((f) => f.studentId === s.id).map((f) => <li key={f.id}><b>{f.type}</b>: {f.text} <span className="small">({f.date})</span></li>)}
+                            </ul>
+                          )}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <h4 style={{ marginTop: 0 }}>Student → Teacher feedback</h4>
+                          {(studentToTeacherFeedback.filter((f) => f.studentName === s.name).length === 0) ? (
+                            <div className="small">No student feedback</div>
+                          ) : (
+                            <ul>
+                              {studentToTeacherFeedback.filter((f) => f.studentName === s.name).map((f) => <li key={f.id}><b>{f.teacherName}</b>: {f.text} <span className="small">({f.date})</span></li>)}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </React.Fragment>
+            ))}
+            {filtered.length === 0 && <tr><td colSpan={6} className="small">No students found</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Add Student">
+        <form onSubmit={addStudent} style={{ display: "grid", gap: 8 }}>
+          <input className="input" placeholder="Full name" value={newStudent.name} onChange={(e) => setNewStudent({ ...newStudent, name: e.target.value })} required />
+          <input className="input" placeholder="Email" value={newStudent.email} onChange={(e) => setNewStudent({ ...newStudent, email: e.target.value })} required />
+          <select className="input" value={newStudent.course} onChange={(e) => setNewStudent({ ...newStudent, course: e.target.value })}>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <input className="input" placeholder="Grade" value={newStudent.grade} onChange={(e) => setNewStudent({ ...newStudent, grade: e.target.value })} />
+          <input className="input" placeholder="Age" value={newStudent.age} onChange={(e) => setNewStudent({ ...newStudent, age: e.target.value })} />
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" className="button ghost" onClick={() => setShowAdd(false)}>Cancel</button>
+            <button className="button" type="submit">Add</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+/* ---------------------------
+   Evaluations page
+   --------------------------- */
+function EvaluationsPage() {
+  const { evaluations, setEvaluations, students, classes } = useApp();
+  const [showAdd, setShowAdd] = useState(false);
+  const [newEval, setNewEval] = useState({ studentId: "", type: "", score: "", maxScore: 100, classId: classes[0]?.id || "" });
+
+  function addEval(e) {
+    e.preventDefault();
+    const st = students.find((s) => s.id === parseInt(newEval.studentId));
+    if (!st) return alert("Pick a student");
+    setEvaluations([...evaluations, { ...newEval, id: Date.now(), studentName: st.name, score: parseInt(newEval.score), maxScore: parseInt(newEval.maxScore), studentId: parseInt(newEval.studentId) }]);
+    setShowAdd(false);
+    setNewEval({ studentId: "", type: "", score: "", maxScore: 100, classId: classes[0]?.id || "" });
+  }
+
+  function removeEval(id) {
+    if (!confirm("Delete evaluation?")) return;
+    setEvaluations(evaluations.filter((e) => e.id !== id));
+  }
+
+  return (
+    <div>
+      <div className="card row" style={{ marginBottom: 12 }}>
+        <div className="col">
+          <h3 style={{ margin: 0 }}>Evaluations</h3>
+          <div className="small">Create and manage evaluations</div>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="button" onClick={() => setShowAdd(true)}>+ Add Evaluation</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <table className="table">
+          <thead><tr><th>Student</th><th>Type</th><th>Score</th><th>Class</th><th>When</th><th></th></tr></thead>
+          <tbody>
+            {evaluations.map((ev) => (
+              <tr key={ev.id}>
+                <td>{ev.studentName}</td>
+                <td>{ev.type}</td>
+                <td>{ev.score}/{ev.maxScore} ({((ev.score/ev.maxScore)*100).toFixed(1)}%)</td>
+                <td>{ev.classId}</td>
+                <td>{ev.date || ""}</td>
+                <td><button className="button" style={{ background: "var(--danger)" }} onClick={() => removeEval(ev.id)}>Delete</button></td>
+              </tr>
+            ))}
+            {evaluations.length === 0 && <tr><td colSpan={6} className="small">No evaluations</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Add Evaluation">
+        <form onSubmit={addEval} style={{ display: "grid", gap: 8 }}>
+          <select className="input" value={newEval.studentId} onChange={(e) => setNewEval({ ...newEval, studentId: e.target.value })} required>
+            <option value="">Select student</option>
+            {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <input className="input" placeholder="Type (Midterm, Quiz...)" value={newEval.type} onChange={(e) => setNewEval({ ...newEval, type: e.target.value })} required />
+          <div style={{ display: "flex", gap: 8 }}>
+            <input className="input" placeholder="Score" value={newEval.score} onChange={(e) => setNewEval({ ...newEval, score: e.target.value })} required />
+            <input className="input" placeholder="Max score" value={newEval.maxScore} onChange={(e) => setNewEval({ ...newEval, maxScore: e.target.value })} required />
+          </div>
+          <select className="input" value={newEval.classId} onChange={(e) => setNewEval({ ...newEval, classId: e.target.value })}>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button type="button" className="button ghost" onClick={() => setShowAdd(false)}>Cancel</button>
+            <button className="button" type="submit">Add</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+/* ---------------------------
+   Teacher Feedback page
+   --------------------------- */
+function TeacherFeedbackPage() {
+  const { teacherFeedback, setTeacherFeedback, students, classes } = useApp();
+  const [showAdd, setShowAdd] = useState(false);
+  const [form, setForm] = useState({ studentId: "", type: "Strength", category: "", text: "", classId: classes[0]?.id || "" });
+
+  function add() {
+    if (!form.studentId || !form.text) return alert("fill fields");
+    const st = students.find((s) => s.id === parseInt(form.studentId));
+    setTeacherFeedback([...teacherFeedback, { ...form, id: Date.now(), studentName: st?.name || "", studentId: parseInt(form.studentId), date: new Date().toISOString().split("T")[0] }]);
+    setShowAdd(false);
+    setForm({ studentId: "", type: "Strength", category: "", text: "", classId: classes[0]?.id || "" });
+  }
+
+  function remove(id) {
+    if (!confirm("Delete feedback?")) return;
+    setTeacherFeedback(teacherFeedback.filter((f) => f.id !== id));
+  }
+
+  return (
+    <div>
+      <div className="card row" style={{ marginBottom: 12 }}>
+        <div className="col">
+          <h3 style={{ margin: 0 }}>Teacher Feedback</h3>
+          <div className="small">Add teacher's feedback for students</div>
+        </div>
+        <div>
+          <button className="button" onClick={() => setShowAdd(true)}>+ Add</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <table className="table">
+          <thead><tr><th>Student</th><th>Type</th><th>Category</th><th>Text</th><th>Date</th><th></th></tr></thead>
+          <tbody>
+            {teacherFeedback.map((f) => (
+              <tr key={f.id}>
+                <td>{f.studentName}</td>
+                <td>{f.type}</td>
+                <td>{f.category}</td>
+                <td>{f.text}</td>
+                <td>{f.date}</td>
+                <td><button className="button" style={{ background: "var(--danger)" }} onClick={() => remove(f.id)}>Delete</button></td>
+              </tr>
+            ))}
+            {teacherFeedback.length === 0 && <tr><td colSpan={6} className="small">No teacher feedback</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Add Teacher Feedback">
+        <div style={{ display: "grid", gap: 8 }}>
+          <select className="input" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })}>
+            <option value="">Select student</option>
+            {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <select className="input" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+            <option value="Strength">Strength</option>
+            <option value="Area for Improvement">Area for Improvement</option>
+          </select>
+          <input className="input" placeholder="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
+          <textarea className="input" placeholder="Feedback text" value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button className="button ghost" onClick={() => setShowAdd(false)}>Cancel</button>
+            <button className="button" onClick={add}>Add</button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+/* ---------------------------
+   Attendance page
+   --------------------------- */
+function AttendancePage() {
+  const { attendance, setAttendance, students, classes } = useApp();
+  const [showAdd, setShowAdd] = useState(false);
+  const [form, setForm] = useState({ studentId: "", date: new Date().toISOString().split("T")[0], status: "Present", classId: classes[0]?.id || "" });
+
+  function add(e) {
+    e.preventDefault();
+    const st = students.find((s) => s.id === parseInt(form.studentId));
+    if (!st) return alert("Pick student");
+    setAttendance([...attendance, { ...form, id: Date.now(), studentId: parseInt(form.studentId), studentName: st.name }]);
+    setShowAdd(false);
+    setForm({ studentId: "", date: new Date().toISOString().split("T")[0], status: "Present", classId: classes[0]?.id || "" });
+  }
+
+  function remove(id) {
+    if (!confirm("Delete record?")) return;
+    setAttendance(attendance.filter((a) => a.id !== id));
+  }
+
+  return (
+    <div>
+      <div className="card row" style={{ marginBottom: 12 }}>
+        <div className="col">
+          <h3 style={{ margin: 0 }}>Attendance</h3>
+          <div className="small">Record student attendance</div>
+        </div>
+        <div>
+          <button className="button" onClick={() => setShowAdd(true)}>+ Record</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <table className="table">
+          <thead><tr><th>Student</th><th>Date</th><th>Status</th><th>Class</th><th></th></tr></thead>
+          <tbody>
+            {attendance.map((a) => (
+              <tr key={a.id}>
+                <td>{a.studentName}</td>
+                <td>{a.date}</td>
+                <td>{a.status}</td>
+                <td>{a.classId}</td>
+                <td><button className="button" style={{ background: "var(--danger)" }} onClick={() => remove(a.id)}>Delete</button></td>
+              </tr>
+            ))}
+            {attendance.length === 0 && <tr><td colSpan={5} className="small">No attendance records</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Record Attendance">
+        <form onSubmit={add} style={{ display: "grid", gap: 8 }}>
+          <select className="input" value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })}>
+            <option value="">Select student</option>
+            {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <input type="date" className="input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          <select className="input" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+            <option value="Present">Present</option>
+            <option value="Absent">Absent</option>
+            <option value="Late">Late</option>
+          </select>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button className="button ghost" type="button" onClick={() => setShowAdd(false)}>Cancel</button>
+            <button className="button" type="submit">Record</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+/* ---------------------------
+   Student -> Teacher page
+   --------------------------- */
+function StudentToTeacherPage() {
+  const { studentToTeacherFeedback, setStudentToTeacherFeedback, classes } = useApp();
+  const [showAdd, setShowAdd] = useState(false);
+  const [form, setForm] = useState({ studentName: "", teacherName: "", rating: 5, category: "", text: "", classId: classes[0]?.id || "" });
+
+  function add(e) {
+    e.preventDefault();
+    if (!form.studentName || !form.teacherName || !form.text) return alert("Fill required");
+    setStudentToTeacherFeedback([...studentToTeacherFeedback, { ...form, id: Date.now(), date: new Date().toISOString().split("T")[0] }]);
+    setShowAdd(false);
+    setForm({ studentName: "", teacherName: "", rating: 5, category: "", text: "", classId: classes[0]?.id || "" });
+  }
+
+  function remove(id) {
+    if (!confirm("Delete?")) return;
+    setStudentToTeacherFeedback(studentToTeacherFeedback.filter((f) => f.id !== id));
+  }
+
+  return (
+    <div>
+      <div className="card row" style={{ marginBottom: 12 }}>
+        <div className="col">
+          <h3 style={{ margin: 0 }}>Student → Teacher Feedback</h3>
+          <div className="small">Students can give feedback to teachers</div>
+        </div>
+        <div>
+          <button className="button" onClick={() => setShowAdd(true)}>+ Submit</button>
+        </div>
+      </div>
+
+      <div className="card">
+        {studentToTeacherFeedback.length === 0 ? <div className="small">No feedback yet</div> : studentToTeacherFeedback.map((f) => (
+          <div key={f.id} style={{ marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <div><b>{f.studentName}</b> → {f.teacherName} <span className="small">({f.date})</span></div>
+              <div><span className="badge">{f.rating}★</span></div>
+            </div>
+            <div className="small">{f.category}</div>
+            <div>{f.text}</div>
+            <div style={{ textAlign: "right", marginTop: 6 }}>
+              <button className="button" style={{ background: "var(--danger)" }} onClick={() => remove(f.id)}>Delete</button>
+            </div>
+            <hr />
+          </div>
+        ))}
+      </div>
+
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Student Feedback to Teacher">
+        <form onSubmit={add} style={{ display: "grid", gap: 8 }}>
+          <input className="input" value={form.studentName} onChange={(e) => setForm({ ...form, studentName: e.target.value })} placeholder="Your name" required />
+          <input className="input" value={form.teacherName} onChange={(e) => setForm({ ...form, teacherName: e.target.value })} placeholder="Teacher name" required />
+          <select className="input" value={form.rating} onChange={(e) => setForm({ ...form, rating: parseInt(e.target.value) })}>
+            <option value={5}>5 - Excellent</option>
+            <option value={4}>4 - Very Good</option>
+            <option value={3}>3 - Good</option>
+            <option value={2}>2 - Fair</option>
+            <option value={1}>1 - Poor</option>
+          </select>
+          <input className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="Category (Teaching Quality...)" />
+          <textarea className="input" value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} placeholder="Feedback text" required />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button className="button ghost" type="button" onClick={() => setShowAdd(false)}>Cancel</button>
+            <button className="button" type="submit">Submit</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+/* ---------------------------
+   ProtectedRoute wrapper
+   --------------------------- */
+function ProtectedRoute({ children }) {
+  const { isAuthenticated } = useApp();
+  if (!isAuthenticated) return <Navigate to="/login" />;
+  return children;
+}
+
+/* ---------------------------
+   App shell and routing
+   --------------------------- */
+function AppShell() {
+  const { isAuthenticated, darkMode, setDarkMode } = useApp();
+  const [active, setActive] = useState("dashboard");
+
+  useEffect(() => {
+    function updateActive() {
+      const path = window.location.pathname;
+      if (path === "/") setActive("dashboard");
+      else setActive(path.replace("/", ""));
+    }
+    updateActive();
+    window.addEventListener("popstate", updateActive);
+    return () => window.removeEventListener("popstate", updateActive);
+  }, []);
+
+  return (
+    <div className="app" style={{ background: darkMode ? "#071427" : undefined, color: darkMode ? "#e6eef8" : undefined }}>
+      <style>{styles}</style>
+      <Sidebar active={active} />
+      <main className="main">
+        <div className="topbar card" style={{ marginBottom: 12 }}>
+          <div>
+            <div className="small">Student Evaluation System</div>
+            <div style={{ fontWeight: 800 }}>Welcome</div>
+          </div>
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <label className="small" style={{ alignSelf: "center" }}>Dark</label>
+            <input type="checkbox" checked={darkMode} onChange={() => setDarkMode(!darkMode)} />
+          </div>
+        </div>
+
+        <Routes>
+          <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+          <Route path="/students" element={<ProtectedRoute><StudentsPage /></ProtectedRoute>} />
+          <Route path="/evaluations" element={<ProtectedRoute><EvaluationsPage /></ProtectedRoute>} />
+          <Route path="/feedback" element={<ProtectedRoute><TeacherFeedbackPage /></ProtectedRoute>} />
+          <Route path="/attendance" element={<ProtectedRoute><AttendancePage /></ProtectedRoute>} />
+          <Route path="/student-feedback" element={<ProtectedRoute><StudentToTeacherPage /></ProtectedRoute>} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<div className="card">Page not found</div>} />
+        </Routes>
+      </main>
+    </div>
+  );
+}
+
+/* ---------------------------
+   App root
+   --------------------------- */
+export default function App() {
+  return (
+    <AppProvider>
+      <Router>
+        <AppShell />
+      </Router>
+    </AppProvider>
+  );
+}
